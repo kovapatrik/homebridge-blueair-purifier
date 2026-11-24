@@ -43,6 +43,10 @@ This plugin only supports WiFi connected BlueAir purifiers utilizing cloud conne
 >[!NOTE]
 >**Air quality readings** - the plugin may not always report the correct air quality readings (like PM 2.5) due to the BlueAir API limitations. The solution for this issue is in progress.
 
+## Alternative
+
+If you want local control for your BlueAir device, you could try my other tool, [blueair-cloudcutter](https://github.com/kovapatrik/blueair-cloudcutter). Carefully read the readme of that repo before you go and use that tool!
+
 ## Plugin Configuration
 
 ### Feature Toggles
