@@ -173,7 +173,9 @@ export class BlueAirPlatform extends EventEmitter implements DynamicPlatformPlug
     }
 
     const blueAirDevice = new BlueAirDevice(device);
-    this.log.info(`[${device.name}] Device type is ${blueAirDevice.deviceType}`);
+    this.log.info(`[${device.name}] Device type is ${blueAirDevice.deviceType} (SKU ${device.sku})`);
+    this.log.debug(`[${device.name}] Reported state: ${JSON.stringify(device.state)}`);
+    this.log.debug(`[${device.name}] Reported sensor data: ${JSON.stringify(device.sensorData)}`);
     this.devices.push(blueAirDevice);
 
     blueAirDevice.on('setState', async ({ id, name, attribute, value }) => {

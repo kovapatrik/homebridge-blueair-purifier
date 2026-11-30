@@ -1,8 +1,8 @@
 import { CharacteristicValue, PlatformAccessory, Service } from 'homebridge';
 import { BlueAirPlatform } from '../platform';
 import { BlueAirDevice } from '../device/BlueAirDevice';
-import { AutoModeStrategy, COMBO_MODE, getAutoModeStrategy } from '../device/AutoModeStrategy';
-import { BlueAirDeviceType, getMaxFanSpeed } from '../device/BlueAirDeviceType';
+import { ModeStrategy, Preset, StateWrite, getModeStrategy, isSupported } from '../device/ModeStrategy';
+import { getMaxFanSpeed, getMaxMoodBrightness } from '../device/BlueAirDeviceType';
 import { DeviceConfig } from '../platformUtils';
 import { FullBlueAirDeviceState } from '../api/BlueAirAwsApi';
 
@@ -14,12 +14,14 @@ export class AirPurifierAccessory {
   private temperatureService?: Service;
   private germShieldService?: Service;
   private nightModeService?: Service;
+  private humidityService?: Service;
   private humidifierService?: Service;
   private dermaSenseService?: Service;
   private moodLightService?: Service;
-  private autoModeStrategy: AutoModeStrategy;
-  private isCombo: boolean;
+  private waterTankService?: Service;
+  private modeStrategy: ModeStrategy;
   private maxFanSpeed: number;
+  private maxMoodBrightness: number;
   private lastMoodBrightness: number;
 
   constructor(
@@ -28,10 +30,10 @@ export class AirPurifierAccessory {
     protected readonly device: BlueAirDevice,
     protected readonly configDev: DeviceConfig,
   ) {
-    this.autoModeStrategy = getAutoModeStrategy(this.device.deviceType);
-    this.isCombo = this.device.deviceType === BlueAirDeviceType.COMBO_2IN1;
+    this.modeStrategy = getModeStrategy(this.device.deviceType);
     this.maxFanSpeed = getMaxFanSpeed(this.device.deviceType);
-    this.lastMoodBrightness = this.device.state.nlbrightness || 100;
+    this.maxMoodBrightness = getMaxMoodBrightness(this.device.deviceType);
+    this.lastMoodBrightness = this.device.state.nlbrightness || this.maxMoodBrightness;
 
     this.accessory
       .getService(this.platform.Service.AccessoryInformation)!
@@ -51,6 +53,14 @@ export class AirPurifierAccessory {
       .getCharacteristic(this.platform.Characteristic.TargetAirPurifierState)
       .onGet(this.getTargetAirPurifierState.bind(this))
       .onSet(this.setTargetAirPurifierState.bind(this));
+
+    const { AUTO, MANUAL } = this.platform.Characteristic.TargetAirPurifierState;
+    if (isSupported(this.modeStrategy.auto, this.device.state)) {
+      this.service.getCharacteristic(this.platform.Characteristic.TargetAirPurifierState).setProps({ validValues: [MANUAL, AUTO] });
+    } else {
+      this.platform.log.info(`[${this.device.name}] Auto mode is not supported for this device yet, only Manual is available.`);
+      this.service.getCharacteristic(this.platform.Characteristic.TargetAirPurifierState).setProps({ validValues: [MANUAL] });
+    }
 
     this.service
       .getCharacteristic(this.platform.Characteristic.LockPhysicalControls)
@@ -115,8 +125,28 @@ export class AirPurifierAccessory {
       this.accessory.removeService(this.temperatureService);
     }
 
+    this.humidityService = this.accessory.getServiceById(this.platform.Service.HumiditySensor, 'Humidity');
+    if (this.configDev.humiditySensor) {
+      this.humidityService ??= this.accessory.addService(this.platform.Service.HumiditySensor, `${this.device.name} Humidity`, 'Humidity');
+      this.humidityService
+        .getCharacteristic(this.platform.Characteristic.CurrentRelativeHumidity)
+        .onGet(this.getCurrentRelativeHumidity.bind(this));
+    } else if (this.humidityService) {
+      this.accessory.removeService(this.humidityService);
+    }
+
+    // Optional services are only created when the device reports the fields they control,
+    // otherwise every write would fail with "Invalid state".
+    const supported = (option: string, enabled: boolean, available: boolean) => {
+      if (enabled && !available) {
+        this.platform.log.warn(`[${this.device.name}] "${option}" is not supported for this device, ignoring.`);
+        return false;
+      }
+      return enabled;
+    };
+
     this.germShieldService = this.accessory.getServiceById(this.platform.Service.Switch, 'GermShield');
-    if (this.configDev.germShield) {
+    if (supported('germShield', this.configDev.germShield, this.hasState('germshield'))) {
       this.germShieldService ??= this.accessory.addService(this.platform.Service.Switch, `${this.device.name} Germ Shield`, 'GermShield');
       this.germShieldService.setCharacteristic(this.platform.Characteristic.Name, `${this.device.name} Germ Shield`);
       this.germShieldService.setCharacteristic(this.platform.Characteristic.ConfiguredName, `${this.device.name} Germ Shield`);
@@ -129,7 +159,7 @@ export class AirPurifierAccessory {
     }
 
     this.nightModeService = this.accessory.getServiceById(this.platform.Service.Switch, 'NightMode');
-    if (this.configDev.nightMode) {
+    if (supported('nightMode', this.configDev.nightMode, isSupported(this.modeStrategy.night, this.device.state))) {
       this.nightModeService ??= this.accessory.addService(this.platform.Service.Switch, `${this.device.name} Night Mode`, 'NightMode');
       this.nightModeService.setCharacteristic(this.platform.Characteristic.Name, `${this.device.name} Night Mode`);
       this.nightModeService.setCharacteristic(this.platform.Characteristic.ConfiguredName, `${this.device.name} Night Mode`);
@@ -141,15 +171,8 @@ export class AirPurifierAccessory {
       this.accessory.removeService(this.nightModeService);
     }
 
-    const comboOnly = (option: string, enabled: boolean) => {
-      if (enabled && !this.isCombo) {
-        this.platform.log.warn(`[${this.device.name}] "${option}" is only supported on 2-in-1 Purify + Humidify devices, ignoring.`);
-      }
-      return enabled && this.isCombo;
-    };
-
     this.humidifierService = this.accessory.getServiceById(this.platform.Service.HumidifierDehumidifier, 'Humidifier');
-    if (comboOnly('humidifier', this.configDev.humidifier)) {
+    if (supported('humidifier', this.configDev.humidifier, isSupported(this.modeStrategy.humidifier, this.device.state))) {
       this.humidifierService ??= this.accessory.addService(
         this.platform.Service.HumidifierDehumidifier,
         `${this.device.name} Humidifier`,
@@ -183,7 +206,7 @@ export class AirPurifierAccessory {
     }
 
     this.dermaSenseService = this.accessory.getServiceById(this.platform.Service.Switch, 'DermaSense');
-    if (comboOnly('dermaSense', this.configDev.dermaSense)) {
+    if (supported('dermaSense', this.configDev.dermaSense, isSupported(this.modeStrategy.dermaSense, this.device.state))) {
       this.dermaSenseService ??= this.accessory.addService(this.platform.Service.Switch, `${this.device.name} DermaSense`, 'DermaSense');
       this.dermaSenseService.setCharacteristic(this.platform.Characteristic.Name, `${this.device.name} DermaSense`);
       this.dermaSenseService.setCharacteristic(this.platform.Characteristic.ConfiguredName, `${this.device.name} DermaSense`);
@@ -196,7 +219,7 @@ export class AirPurifierAccessory {
     }
 
     this.moodLightService = this.accessory.getServiceById(this.platform.Service.Lightbulb, 'MoodLight');
-    if (comboOnly('moodLight', this.configDev.moodLight)) {
+    if (supported('moodLight', this.configDev.moodLight, this.hasState('nlbrightness'))) {
       this.moodLightService ??= this.accessory.addService(this.platform.Service.Lightbulb, `${this.device.name} Mood Light`, 'MoodLight');
       this.moodLightService.setCharacteristic(this.platform.Characteristic.Name, `${this.device.name} Mood Light`);
       this.moodLightService.setCharacteristic(this.platform.Characteristic.ConfiguredName, `${this.device.name} Mood Light`);
@@ -210,6 +233,21 @@ export class AirPurifierAccessory {
         .onSet(this.setMoodLightBrightness.bind(this));
     } else if (this.moodLightService) {
       this.accessory.removeService(this.moodLightService);
+    }
+
+    this.waterTankService = this.accessory.getServiceById(this.platform.Service.ContactSensor, 'WaterTank');
+    const hasWaterLevel = this.hasState('wlevel') || this.hasState('wshortage');
+    if (supported('waterTankSensor', this.configDev.waterTankSensor, hasWaterLevel)) {
+      this.waterTankService ??= this.accessory.addService(
+        this.platform.Service.ContactSensor,
+        `${this.device.name} Water Tank`,
+        'WaterTank',
+      );
+      this.waterTankService.setCharacteristic(this.platform.Characteristic.Name, `${this.device.name} Water Tank`);
+      this.waterTankService.setCharacteristic(this.platform.Characteristic.ConfiguredName, `${this.device.name} Water Tank`);
+      this.waterTankService.getCharacteristic(this.platform.Characteristic.ContactSensorState).onGet(this.getWaterTankState.bind(this));
+    } else if (this.waterTankService) {
+      this.accessory.removeService(this.waterTankService);
     }
 
     this.device.on('stateUpdated', this.updateCharacteristics.bind(this));
@@ -226,26 +264,36 @@ export class AirPurifierAccessory {
           updateState = true;
           updateHumidifier = true;
           break;
+        case 'automode':
+        case 'apsubmode':
+        case 'nightmode':
         case 'mode':
-          this.service.updateCharacteristic(this.platform.Characteristic.TargetAirPurifierState, this.getTargetAirPurifierState());
-          this.service.updateCharacteristic(this.platform.Characteristic.CurrentAirPurifierState, this.getCurrentAirPurifierState());
-          this.nightModeService?.updateCharacteristic(this.platform.Characteristic.On, this.getNightMode());
-          this.dermaSenseService?.updateCharacteristic(this.platform.Characteristic.On, this.getDermaSense());
+        case 'humsubmode':
+          this.updateModes();
           break;
+        case 'mainmode':
         case 'hummode':
-        case 'autorh':
+          this.updateModes();
+          updateHumidifier = true;
+          break;
         case 'humidity':
+          this.humidityService?.updateCharacteristic(
+            this.platform.Characteristic.CurrentRelativeHumidity,
+            this.getCurrentRelativeHumidity(),
+          );
+          updateHumidifier = true;
+          break;
+        case 'autorh':
+          updateHumidifier = true;
+          break;
         case 'wlevel':
         case 'wshortage':
+          this.waterTankService?.updateCharacteristic(this.platform.Characteristic.ContactSensorState, this.getWaterTankState());
           updateHumidifier = true;
           break;
         case 'nlbrightness':
           this.moodLightService?.updateCharacteristic(this.platform.Characteristic.On, this.getMoodLightOn());
           this.moodLightService?.updateCharacteristic(this.platform.Characteristic.Brightness, this.getMoodLightBrightness());
-          break;
-        case 'automode':
-        case 'apsubmode':
-          this.service.updateCharacteristic(this.platform.Characteristic.TargetAirPurifierState, this.getTargetAirPurifierState());
           break;
         case 'childlock':
           this.service.updateCharacteristic(this.platform.Characteristic.LockPhysicalControls, this.getLockPhysicalControls());
@@ -281,9 +329,6 @@ export class AirPurifierAccessory {
         case 'germshield':
           this.germShieldService?.updateCharacteristic(this.platform.Characteristic.On, this.getGermShield());
           break;
-        case 'nightmode':
-          this.nightModeService?.updateCharacteristic(this.platform.Characteristic.On, this.getNightMode());
-          break;
       }
 
       if (updateState) {
@@ -293,8 +338,7 @@ export class AirPurifierAccessory {
         this.service.updateCharacteristic(this.platform.Characteristic.RotationSpeed, this.getRotationSpeed());
         this.ledService?.updateCharacteristic(this.platform.Characteristic.On, this.getLedOn());
         this.germShieldService?.updateCharacteristic(this.platform.Characteristic.On, this.getGermShield());
-        this.nightModeService?.updateCharacteristic(this.platform.Characteristic.On, this.getNightMode());
-        this.dermaSenseService?.updateCharacteristic(this.platform.Characteristic.On, this.getDermaSense());
+        this.updateModes();
       }
 
       if (updateHumidifier && this.humidifierService) {
@@ -322,6 +366,39 @@ export class AirPurifierAccessory {
     }
   }
 
+  private updateModes() {
+    this.service.updateCharacteristic(this.platform.Characteristic.TargetAirPurifierState, this.getTargetAirPurifierState());
+    this.service.updateCharacteristic(this.platform.Characteristic.CurrentAirPurifierState, this.getCurrentAirPurifierState());
+    this.ledService?.updateCharacteristic(this.platform.Characteristic.On, this.getLedOn());
+    this.nightModeService?.updateCharacteristic(this.platform.Characteristic.On, this.getNightMode());
+    this.dermaSenseService?.updateCharacteristic(this.platform.Characteristic.On, this.getDermaSense());
+  }
+
+  private hasState(attribute: string): boolean {
+    return attribute in this.device.state;
+  }
+
+  private async applyWrites(writes: StateWrite[]) {
+    for (const { attribute, value, force } of writes) {
+      await this.device.setState(attribute, value, force);
+    }
+  }
+
+  private isPresetOn(preset?: Preset): boolean {
+    return preset !== undefined && preset.isOn(this.device.state);
+  }
+
+  // Switching a preset on wakes the device first.
+  private async setPreset(preset: Preset | undefined, on: boolean) {
+    if (!preset) {
+      return;
+    }
+    if (on && this.device.state.standby === true) {
+      await this.device.setState('standby', false);
+    }
+    await this.applyWrites(preset.set(on, this.device.state));
+  }
+
   getActive(): CharacteristicValue {
     return this.device.state.standby === false ? this.platform.Characteristic.Active.ACTIVE : this.platform.Characteristic.Active.INACTIVE;
   }
@@ -333,7 +410,7 @@ export class AirPurifierAccessory {
 
   getCurrentAirPurifierState(): CharacteristicValue {
     if (this.device.state.standby === false) {
-      return this.autoModeStrategy.isAuto(this.device.state) && this.device.state.fanspeed === 0
+      return this.isPresetOn(this.modeStrategy.auto) && this.device.state.fanspeed === 0
         ? this.platform.Characteristic.CurrentAirPurifierState.IDLE
         : this.platform.Characteristic.CurrentAirPurifierState.PURIFYING_AIR;
     }
@@ -342,17 +419,18 @@ export class AirPurifierAccessory {
   }
 
   getTargetAirPurifierState(): CharacteristicValue {
-    return this.autoModeStrategy.isAuto(this.device.state)
+    return this.isPresetOn(this.modeStrategy.auto)
       ? this.platform.Characteristic.TargetAirPurifierState.AUTO
       : this.platform.Characteristic.TargetAirPurifierState.MANUAL;
   }
 
   async setTargetAirPurifierState(value: CharacteristicValue) {
     this.platform.log.debug(`[${this.device.name}] Setting target air purifier state to ${value}`);
-    const { attribute, value: attributeValue } = this.autoModeStrategy.setAuto(
-      value === this.platform.Characteristic.TargetAirPurifierState.AUTO,
-    );
-    await this.device.setState(attribute, attributeValue);
+    if (!isSupported(this.modeStrategy.auto, this.device.state)) {
+      return;
+    }
+    const isAuto = value === this.platform.Characteristic.TargetAirPurifierState.AUTO;
+    await this.applyWrites(this.modeStrategy.auto.set(isAuto, this.device.state));
   }
 
   getLockPhysicalControls(): CharacteristicValue {
@@ -382,9 +460,8 @@ export class AirPurifierAccessory {
       await this.device.setState('standby', false);
     }
 
-    const manualMode = this.autoModeStrategy.setAuto(false);
-    if (speed > 0 && manualMode.attribute in this.device.state && this.device.state[manualMode.attribute] !== manualMode.value) {
-      await this.device.setState(manualMode.attribute, manualMode.value);
+    if (speed > 0 && isSupported(this.modeStrategy.auto, this.device.state)) {
+      await this.applyWrites(this.modeStrategy.auto.set(false, this.device.state));
     }
 
     await this.device.setState('fanspeed', Math.round((speed / 100) * this.maxFanSpeed));
@@ -462,56 +539,32 @@ export class AirPurifierAccessory {
   }
 
   getNightMode(): CharacteristicValue {
-    if (this.isCombo) {
-      return this.device.state.mode === COMBO_MODE.NIGHT;
-    }
-    return this.device.state.nightmode === true;
+    return this.isPresetOn(this.modeStrategy.night);
   }
 
   async setNightMode(value: CharacteristicValue) {
     this.platform.log.debug(`[${this.device.name}] Setting night mode to ${value}`);
-    if (this.isCombo) {
-      await this.setComboMode(COMBO_MODE.NIGHT, value as boolean);
-      return;
-    }
-    await this.device.setState('nightmode', value as boolean);
-  }
-
-  // Switches a combo preset on (waking the device if needed) or, when switched
-  // off while that preset is active, falls back to manual fan mode.
-  private async setComboMode(mode: number, on: boolean) {
-    if (on) {
-      if (this.device.state.standby === true) {
-        await this.device.setState('standby', false);
-      }
-      await this.device.setState('mode', mode);
-    } else if (this.device.state.mode === mode) {
-      await this.device.setState('mode', COMBO_MODE.MANUAL);
-    }
+    await this.setPreset(this.modeStrategy.night, value as boolean);
   }
 
   getDermaSense(): CharacteristicValue {
-    return this.device.state.mode === COMBO_MODE.DERMASENSE;
+    return this.isPresetOn(this.modeStrategy.dermaSense);
   }
 
   async setDermaSense(value: CharacteristicValue) {
     this.platform.log.debug(`[${this.device.name}] Setting DermaSense to ${value}`);
-    await this.setComboMode(COMBO_MODE.DERMASENSE, value as boolean);
+    await this.setPreset(this.modeStrategy.dermaSense, value as boolean);
   }
 
   getHumidifierActive(): CharacteristicValue {
-    return this.device.state.standby === false && this.device.state.hummode === true
+    return this.device.state.standby === false && this.isPresetOn(this.modeStrategy.humidifier)
       ? this.platform.Characteristic.Active.ACTIVE
       : this.platform.Characteristic.Active.INACTIVE;
   }
 
   async setHumidifierActive(value: CharacteristicValue) {
     this.platform.log.debug(`[${this.device.name}] Setting humidifier active to ${value}`);
-    const active = value === this.platform.Characteristic.Active.ACTIVE;
-    if (active && this.device.state.standby === true) {
-      await this.device.setState('standby', false);
-    }
-    await this.device.setState('hummode', active);
+    await this.setPreset(this.modeStrategy.humidifier, value === this.platform.Characteristic.Active.ACTIVE);
   }
 
   getCurrentHumidifierState(): CharacteristicValue {
@@ -520,8 +573,8 @@ export class AirPurifierAccessory {
       return states.INACTIVE;
     }
     const { humidity } = this.device.sensorData;
-    const { autorh, wshortage } = this.device.state;
-    if (wshortage === true || (humidity !== undefined && autorh !== undefined && humidity >= autorh)) {
+    const { autorh } = this.device.state;
+    if (this.isWaterTankEmpty() || (humidity !== undefined && autorh !== undefined && humidity >= autorh)) {
       return states.IDLE;
     }
     return states.HUMIDIFYING;
@@ -544,6 +597,16 @@ export class AirPurifierAccessory {
     return Math.min(100, Math.max(0, this.device.state.wlevel || 0));
   }
 
+  private isWaterTankEmpty(): boolean {
+    return this.device.state.wlevel === 0 || this.device.state.wshortage === true;
+  }
+
+  getWaterTankState(): CharacteristicValue {
+    return this.isWaterTankEmpty()
+      ? this.platform.Characteristic.ContactSensorState.CONTACT_NOT_DETECTED
+      : this.platform.Characteristic.ContactSensorState.CONTACT_DETECTED;
+  }
+
   getMoodLightOn(): CharacteristicValue {
     return (this.device.state.nlbrightness || 0) > 0;
   }
@@ -558,14 +621,17 @@ export class AirPurifierAccessory {
   }
 
   getMoodLightBrightness(): CharacteristicValue {
-    return this.device.state.nlbrightness || 0;
+    return Math.round(((this.device.state.nlbrightness || 0) / this.maxMoodBrightness) * 100);
   }
 
   async setMoodLightBrightness(value: CharacteristicValue) {
     this.platform.log.debug(`[${this.device.name}] Setting mood light brightness to ${value}`);
-    if ((value as number) > 0) {
-      this.lastMoodBrightness = value as number;
+    const percent = value as number;
+    // Any non-zero percentage keeps the light on, even on devices with only a few steps.
+    const level = percent > 0 ? Math.max(1, Math.round((percent / 100) * this.maxMoodBrightness)) : 0;
+    if (level > 0) {
+      this.lastMoodBrightness = level;
     }
-    await this.device.setState('nlbrightness', value as number);
+    await this.device.setState('nlbrightness', level);
   }
 }

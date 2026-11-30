@@ -126,12 +126,12 @@ export class BlueAirDevice extends EventEmitter {
     release();
   }
 
-  public async setState(attribute: string, value: number | boolean) {
+  public async setState(attribute: string, value: number | boolean, force = false) {
     if (attribute in this.state === false) {
       throw new Error(`Invalid state: ${attribute}`);
     }
 
-    if (this.state[attribute] === value) {
+    if (this.state[attribute] === value && !force) {
       return;
     }
 
@@ -175,22 +175,26 @@ export class BlueAirDevice extends EventEmitter {
     for (const [k, v] of Object.entries(newState.sensorData)) {
       if (this.sensorData[k] !== v) {
         changedSensorData[k] = v;
-        if (k === 'pm2_5' || k === 'pm10' || k === 'voc') {
-          changedSensorData.aqi = this.calculateAqi();
-        }
+      }
+    }
+    if ('pm2_5' in changedSensorData || 'pm10' in changedSensorData || 'voc' in changedSensorData) {
+      // Calculate from the incoming readings, not the previous poll's values.
+      const aqi = this.calculateAqi({ ...this.sensorData, ...changedSensorData });
+      if (aqi !== this.sensorData.aqi) {
+        changedSensorData.aqi = aqi;
       }
     }
     await this.notifyStateUpdate(changedState, changedSensorData);
   }
 
-  private calculateAqi(): number | undefined {
-    if (this.sensorData.pm2_5 === undefined && this.sensorData.pm10 === undefined && this.sensorData.voc === undefined) {
+  private calculateAqi(sensorData: BlueAirDeviceSensorData = this.sensorData): number | undefined {
+    if (sensorData.pm2_5 === undefined && sensorData.pm10 === undefined && sensorData.voc === undefined) {
       return undefined;
     }
 
-    const pm2_5 = Math.round((this.sensorData.pm2_5 || 0) * 10) / 10;
-    const pm10 = this.sensorData.pm10 || 0;
-    const voc = this.sensorData.voc || 0;
+    const pm2_5 = Math.round((sensorData.pm2_5 || 0) * 10) / 10;
+    const pm10 = sensorData.pm10 || 0;
+    const voc = sensorData.voc || 0;
 
     const aqi_pm2_5 = this.calculateAqiForSensor(pm2_5, 'PM2_5');
     const aqi_pm10 = this.calculateAqiForSensor(pm10, 'PM10');

@@ -53,11 +53,13 @@ If you want local control for your BlueAir device, you could try my other tool, 
 * Show LED service as a lightbulb
 * Show Air Quality Sensor service
 * Show Temperature Sensor service
+* Show Humidity Sensor service
 * Show Germ Shield switch service
 * Show Night Mode switch service
 * Show Humidifier service (2-in-1 Purify + Humidify only: humidification on/off, target humidity, water level)
 * Show DermaSense mode switch service (2-in-1 Purify + Humidify only)
 * Show Mood Light service as a lightbulb (2-in-1 Purify + Humidify only)
+* Show Water Tank contact sensor service, open when the tank is empty (humidifiers only)
 
 ### Customizable Options
 * Adjustable Filter Change Level
