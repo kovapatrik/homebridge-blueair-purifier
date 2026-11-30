@@ -172,13 +172,13 @@ export class BlueAirPlatform extends EventEmitter implements DynamicPlatformPlug
       return;
     }
 
-    const blueAirDevice = new BlueAirDevice(device);
+    const blueAirDevice = new BlueAirDevice(device, this.log);
     this.log.info(`[${device.name}] Device type is ${blueAirDevice.deviceType} (SKU ${device.sku})`);
     this.log.debug(`[${device.name}] Reported state: ${JSON.stringify(device.state)}`);
     this.log.debug(`[${device.name}] Reported sensor data: ${JSON.stringify(device.sensorData)}`);
     this.devices.push(blueAirDevice);
 
-    blueAirDevice.on('setState', async ({ id, name, attribute, value }) => {
+    blueAirDevice.on('setState', async ({ id, name, attribute, value, requestId }) => {
       // this.log.info(`[${name}] Setting state: ${attribute} = ${value}`);
 
       // Clear polling to avoid conflicts
@@ -194,7 +194,7 @@ export class BlueAirPlatform extends EventEmitter implements DynamicPlatformPlug
         }
         this.log.error(`[${name}] Error setting state: ${attribute} = ${value}`, error);
       } finally {
-        blueAirDevice.emit('setStateDone', success);
+        blueAirDevice.emit('setStateDone', requestId, success);
         // Respect the current backoff instead of snapping back to the base interval.
         this.schedulePoll(this.computeBackoffDelayMs());
       }

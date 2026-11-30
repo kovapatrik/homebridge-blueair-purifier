@@ -70,6 +70,7 @@ export type BlueAirDeviceStatus = {
   sku: string;
   state: BlueAirDeviceState;
   sensorData: BlueAirDeviceSensorData;
+  declaredSensors?: string[];
 };
 
 type BlueAirSetStateBody = {
@@ -200,6 +201,7 @@ export default class BlueAirAwsApi {
         id: device.id,
         name: device.configuration.di.name,
         sku: device.configuration.di.sku,
+        declaredSensors: this.getAvailableSensorNames(device).map((name) => String(BlueAirDeviceSensorDataMap[name])),
         sensorData: device.sensordata.reduce((acc, sensor) => {
           const key = BlueAirDeviceSensorDataMap[sensor.n];
           if (key) {

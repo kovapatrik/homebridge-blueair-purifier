@@ -156,13 +156,9 @@ const BLUE_SIGNATURE_SKUS = [
 ];
 
 // SKU lists match `device_sku_mapping` in the Blueair Android app 5.0.0 (res/raw/sku_configurations.json).
-// 2-in-1 Purify + Humidify (DH3i, hw='s_cmb2in1'): presets on `mode`, humidification on `hummode`.
-// App groups combo2in1_dh3i, combo2in1_dh3i_us, combo2in1_pcba.
 const COMBO_2IN1_SKUS = ['111810', '112663', '112956', '111811', '980044', '116321', '111847', '116543', '980043'];
 
-// Air Purifier + Humidifier 2-in-1 Pro (hw='cmb2in1_ii'): a different schema with no `mode` or
-// `hummode`; presets live on `mainmode` / `apsubmode` / `humsubmode`, whose values are not yet mapped.
-// App groups cmb2in120, cmb2in120_us, cmb2in120_cn, cmb2in120_pcba.
+// Air Purifier + Humidifier 2-in-1 Pro (hw='cmb2in1_ii'): a different schema with no `mode` or `hummode`.
 const COMBO_2IN1_PRO_SKUS = ['113826', '113827', '116491', '113825', '980046', '114614', '113834', '116479', '980045'];
 
 // Highest raw `fanspeed` value per device type. Devices not listed use 0-100.
@@ -176,14 +172,22 @@ export function getMaxFanSpeed(deviceType: BlueAirDeviceType): number {
   return MAX_FAN_SPEED[deviceType] ?? 100;
 }
 
-// Highest raw `nlbrightness` value per device type. Devices not listed use 0-100.
-// The 2-in-1 Pro mood light has three steps (warm, normal, bright) plus off.
 const MAX_MOOD_BRIGHTNESS: Partial<Record<BlueAirDeviceType, number>> = {
   [BlueAirDeviceType.COMBO_2IN1_PRO]: 3,
 };
 
 export function getMaxMoodBrightness(deviceType: BlueAirDeviceType): number {
   return MAX_MOOD_BRIGHTNESS[deviceType] ?? 100;
+}
+
+function detectComboByState(state: Record<string, unknown>): BlueAirDeviceType {
+  if ('hummode' in state && 'mode' in state) {
+    return BlueAirDeviceType.COMBO_2IN1;
+  }
+  if ('humsubmode' in state && 'mainmode' in state) {
+    return BlueAirDeviceType.COMBO_2IN1_PRO;
+  }
+  return BlueAirDeviceType.UNKNOWN;
 }
 
 export function getDeviceType(sku: string, state: Record<string, unknown> = {}): BlueAirDeviceType {
@@ -199,12 +203,5 @@ export function getDeviceType(sku: string, state: Record<string, unknown> = {}):
   if (COMBO_2IN1_PRO_SKUS.includes(sku)) {
     return BlueAirDeviceType.COMBO_2IN1_PRO;
   }
-  // Unlisted regional SKUs: recognise combos by the fields their schema exposes.
-  if ('hummode' in state && 'mode' in state) {
-    return BlueAirDeviceType.COMBO_2IN1;
-  }
-  if ('humsubmode' in state && 'mainmode' in state) {
-    return BlueAirDeviceType.COMBO_2IN1_PRO;
-  }
-  return BlueAirDeviceType.UNKNOWN;
+  return detectComboByState(state);
 }

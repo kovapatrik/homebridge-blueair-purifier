@@ -61,6 +61,10 @@ If you want local control for your BlueAir device, you could try my other tool, 
 * Show Mood Light service as a lightbulb (2-in-1 Purify + Humidify only)
 * Show Water Tank contact sensor service, open when the tank is empty (humidifiers only)
 
+If a device does not report the setting a toggle controls, the plugin skips that service and logs a warning.
+
+On the 2-in-1 Pro, Auto, Night Mode and DermaSense only run while humidifying, so selecting one of them also turns humidification on.
+
 ### Customizable Options
 * Adjustable Filter Change Level
 * Device Name
