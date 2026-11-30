@@ -99,6 +99,11 @@
               "description": "Toggles if the temperature sensor service is created with the accessory.",
               "type": "boolean"
             },
+            "humiditySensor": {
+              "title": "Humidity Sensor",
+              "description": "Toggles if the humidity sensor service is created with the accessory.",
+              "type": "boolean"
+            },
             "germShield": {
               "title": "Germ Shield",
               "description": "Toggles if the germ shield switch service is created with the accessory.",
@@ -122,6 +127,11 @@
             "moodLight": {
               "title": "Mood Light",
               "description": "2-in-1 Purify + Humidify only. Toggles if the mood light service is created with the accessory.",
+              "type": "boolean"
+            },
+            "waterTankSensor": {
+              "title": "Water Tank Sensor",
+              "description": "Humidifiers only. Toggles if a contact sensor is created that opens when the water tank is empty.",
               "type": "boolean"
             }
           }
@@ -153,11 +163,13 @@
             "devices[].led",
             "devices[].airQualitySensor",
             "devices[].temperatureSensor",
+            "devices[].humiditySensor",
             "devices[].germShield",
             "devices[].nightMode",
             "devices[].humidifier",
             "devices[].dermaSense",
-            "devices[].moodLight"
+            "devices[].moodLight",
+            "devices[].waterTankSensor"
           ]
         }
       ]
