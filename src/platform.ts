@@ -56,7 +56,7 @@ export class BlueAirPlatform extends EventEmitter implements DynamicPlatformPlug
     );
 
     this.api.on('didFinishLaunching', () => {
-      this.initializeAndStartPolling();
+      void this.initializeAndStartPolling();
     });
   }
 
@@ -149,7 +149,11 @@ export class BlueAirPlatform extends EventEmitter implements DynamicPlatformPlug
     const devices = await this.blueAirApi.getDeviceStatus(this.platformConfig.accountUuid, uuids);
 
     for (const device of devices) {
-      this.addDevice(device);
+      try {
+        this.addDevice(device);
+      } catch (error) {
+        this.log.error(`[${device.name}] Failed to add device:`, error);
+      }
       uuids = uuids.filter((uuid) => uuid !== device.id);
     }
 
@@ -161,7 +165,7 @@ export class BlueAirPlatform extends EventEmitter implements DynamicPlatformPlug
     this.log.info('All configured devices have been added!');
   }
 
-  async addDevice(device: BlueAirDeviceStatus) {
+  addDevice(device: BlueAirDeviceStatus) {
     const uuid = this.api.hap.uuid.generate(device.id);
     const existingAccessory = this.accessories.find((accessory) => accessory.UUID === uuid);
     const deviceConfig = this.platformConfig.devices.find((config) => config.id === device.id);
