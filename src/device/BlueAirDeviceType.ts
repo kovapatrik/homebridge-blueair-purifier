@@ -2,6 +2,7 @@ export enum BlueAirDeviceType {
   BLUE_PURE = 'Blue Pure',
   BLUE_SIGNATURE = 'Blue Signature',
   COMBO_2IN1 = '2-in-1 Purify + Humidify',
+  COMBO_2IN1_PRO = '2-in-1 Pro Purify + Humidify',
   UNKNOWN = 'Unknown',
 }
 
@@ -69,6 +70,7 @@ const BLUE_PURE_SKUS = [
   '115650',
   '115651',
   '115917',
+  '116087',
 ];
 
 const BLUE_SIGNATURE_SKUS = [
@@ -130,31 +132,62 @@ const BLUE_SIGNATURE_SKUS = [
   '114961',
   '114963',
   '115830',
+  '115426',
+  '115427',
+  '115478',
+  '115479',
+  '116025',
+  '116026',
+  '116035',
+  '116036',
+  '116125',
+  '116126',
+  '116227',
+  '116228',
+  '116229',
+  '116299',
+  '116492',
+  '116493',
+  '116494',
+  '116495',
+  '116496',
+  '116497',
+  '980048',
 ];
 
-// 2-in-1 Purify + Humidify (DH3i, hw='s_cmb2in1') and Air Purifier + Humidifier
-// 2-in-1 Pro (hw='cmb2in1_ii'). SKUs from dahlb/blueair_api sku_map.py.
-const COMBO_2IN1_SKUS = [
-  // 2-in-1 Purify + Humidify
-  '111810',
-  '111811',
-  '112663',
-  '112956',
-  // 2-in-1 Pro
-  '113825',
-  '113826',
-  '113827',
-  '114614',
-];
+// SKU lists match `device_sku_mapping` in the Blueair Android app 5.0.0 (res/raw/sku_configurations.json).
+const COMBO_2IN1_SKUS = ['111810', '112663', '112956', '111811', '980044', '116321', '111847', '116543', '980043'];
+
+// Air Purifier + Humidifier 2-in-1 Pro (hw='cmb2in1_ii'): a different schema with no `mode` or `hummode`.
+const COMBO_2IN1_PRO_SKUS = ['113826', '113827', '116491', '113825', '980046', '114614', '113834', '116479', '980045'];
 
 // Highest raw `fanspeed` value per device type. Devices not listed use 0-100.
 // Combo devices run on a 0-91 scale (gears 11/37/64/91).
 const MAX_FAN_SPEED: Partial<Record<BlueAirDeviceType, number>> = {
   [BlueAirDeviceType.COMBO_2IN1]: 91,
+  [BlueAirDeviceType.COMBO_2IN1_PRO]: 91,
 };
 
 export function getMaxFanSpeed(deviceType: BlueAirDeviceType): number {
   return MAX_FAN_SPEED[deviceType] ?? 100;
+}
+
+const MAX_MOOD_BRIGHTNESS: Partial<Record<BlueAirDeviceType, number>> = {
+  [BlueAirDeviceType.COMBO_2IN1_PRO]: 3,
+};
+
+export function getMaxMoodBrightness(deviceType: BlueAirDeviceType): number {
+  return MAX_MOOD_BRIGHTNESS[deviceType] ?? 100;
+}
+
+function detectComboByState(state: Record<string, unknown>): BlueAirDeviceType {
+  if ('hummode' in state && 'mode' in state) {
+    return BlueAirDeviceType.COMBO_2IN1;
+  }
+  if ('humsubmode' in state && 'mainmode' in state) {
+    return BlueAirDeviceType.COMBO_2IN1_PRO;
+  }
+  return BlueAirDeviceType.UNKNOWN;
 }
 
 export function getDeviceType(sku: string, state: Record<string, unknown> = {}): BlueAirDeviceType {
@@ -167,10 +200,8 @@ export function getDeviceType(sku: string, state: Record<string, unknown> = {}):
   if (COMBO_2IN1_SKUS.includes(sku)) {
     return BlueAirDeviceType.COMBO_2IN1;
   }
-  // Unlisted regional SKUs: recognise combos by their independent humidifier
-  // switch (`hummode`) plus the `mode` preset selector.
-  if ('hummode' in state && 'mode' in state) {
-    return BlueAirDeviceType.COMBO_2IN1;
+  if (COMBO_2IN1_PRO_SKUS.includes(sku)) {
+    return BlueAirDeviceType.COMBO_2IN1_PRO;
   }
-  return BlueAirDeviceType.UNKNOWN;
+  return detectComboByState(state);
 }

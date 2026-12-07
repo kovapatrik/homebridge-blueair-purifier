@@ -42,15 +42,18 @@ type PendingChanges = {
 interface BlueAirDeviceEvents {
   stateUpdated: (changedStates: Partial<FullBlueAirDeviceState>) => void;
   update: (newState: BlueAirDeviceStatus) => void;
-  setState: (data: { id: string; name: string; attribute: string; value: number | boolean }) => void;
-  setStateDone: (success: boolean) => void;
+  setState: (data: { id: string; name: string; attribute: string; value: number | boolean; requestId: number }) => void;
+  setStateDone: (requestId: number, success: boolean) => void;
 }
+
+const SET_STATE_TIMEOUT_MS = 180 * 1000;
 
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export interface BlueAirDevice {
   on<K extends keyof BlueAirDeviceEvents>(event: K, listener: BlueAirDeviceEvents[K]): this;
   emit<K extends keyof BlueAirDeviceEvents>(event: K, ...args: Parameters<BlueAirDeviceEvents[K]>): boolean;
   once<K extends keyof BlueAirDeviceEvents>(event: K, listener: BlueAirDeviceEvents[K]): this;
+  off<K extends keyof BlueAirDeviceEvents>(event: K, listener: BlueAirDeviceEvents[K]): this;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
@@ -62,6 +65,7 @@ export class BlueAirDevice extends EventEmitter {
   public readonly name: string;
   public readonly sku: string;
   public readonly deviceType: BlueAirDeviceType;
+  public readonly declaredSensors: string[];
 
   private mutex: Mutex;
 
@@ -69,8 +73,14 @@ export class BlueAirDevice extends EventEmitter {
 
   private last_brightness: number;
 
-  constructor(device: BlueAirDeviceStatus) {
+  private lastRequestId = 0;
+
+  constructor(
+    device: BlueAirDeviceStatus,
+    private readonly log?: { warn(message: string): void },
+  ) {
     super();
+    this.declaredSensors = device.declaredSensors ?? [];
     this.id = device.id;
     this.name = device.name;
     this.sku = device.sku;
@@ -126,32 +136,53 @@ export class BlueAirDevice extends EventEmitter {
     release();
   }
 
-  public async setState(attribute: string, value: number | boolean) {
+  // Resolves false when the cloud write failed or timed out.
+  public async setState(attribute: string, value: number | boolean, rewriteIfUnchanged = false): Promise<boolean> {
     if (attribute in this.state === false) {
       throw new Error(`Invalid state: ${attribute}`);
     }
 
-    if (this.state[attribute] === value) {
-      return;
-    }
-
-    this.emit('setState', { id: this.id, name: this.name, attribute, value });
-
     const release = await this.mutex.acquire();
+    let newState: Partial<BlueAirDeviceState>;
+    try {
+      if (this.state[attribute] === value && !rewriteIfUnchanged) {
+        return true;
+      }
+      if (!(await this.emitAndAwaitDone(attribute, value))) {
+        return false;
+      }
+      newState = { [attribute]: value };
+      if (attribute === 'nightmode' && value === true) {
+        newState['fanspeed'] = 11;
+        newState['brightness'] = 0;
+      }
+      this.state = { ...this.state, ...newState };
+    } finally {
+      release();
+    }
+    await this.notifyStateUpdate(newState);
+    return true;
+  }
 
-    return new Promise<void>((resolve) => {
-      this.once('setStateDone', async (success) => {
-        release();
-        if (success) {
-          const newState: Partial<BlueAirDeviceState> = { [attribute]: value };
-          if (attribute === 'nightmode' && value === true) {
-            newState['fanspeed'] = 11;
-            newState['brightness'] = 0;
-          }
-          await this.notifyStateUpdate(newState);
+  private emitAndAwaitDone(attribute: string, value: number | boolean): Promise<boolean> {
+    const requestId = ++this.lastRequestId;
+    return new Promise<boolean>((resolve) => {
+      const onDone = (doneId: number, success: boolean) => {
+        if (doneId === requestId) {
+          finish(success);
         }
-        resolve();
-      });
+      };
+      const timeout = setTimeout(() => {
+        this.log?.warn(`[${this.name}] Setting ${attribute} = ${value} timed out`);
+        finish(false);
+      }, SET_STATE_TIMEOUT_MS);
+      const finish = (success: boolean) => {
+        clearTimeout(timeout);
+        this.off('setStateDone', onDone);
+        resolve(success);
+      };
+      this.on('setStateDone', onDone);
+      this.emit('setState', { id: this.id, name: this.name, attribute, value, requestId });
     });
   }
 
@@ -160,7 +191,7 @@ export class BlueAirDevice extends EventEmitter {
       this.last_brightness = this.state.brightness || 0;
     }
     const brightness = value ? this.last_brightness : 0;
-    await this.setState('brightness', brightness);
+    return this.setState('brightness', brightness);
   }
 
   private async updateState(newState: BlueAirDeviceStatus) {
@@ -175,22 +206,26 @@ export class BlueAirDevice extends EventEmitter {
     for (const [k, v] of Object.entries(newState.sensorData)) {
       if (this.sensorData[k] !== v) {
         changedSensorData[k] = v;
-        if (k === 'pm2_5' || k === 'pm10' || k === 'voc') {
-          changedSensorData.aqi = this.calculateAqi();
-        }
+      }
+    }
+    if ('pm2_5' in changedSensorData || 'pm10' in changedSensorData || 'voc' in changedSensorData) {
+      const incoming = { ...this.sensorData, ...changedSensorData };
+      const aqi = this.calculateAqi(incoming);
+      if (aqi !== this.sensorData.aqi) {
+        changedSensorData.aqi = aqi;
       }
     }
     await this.notifyStateUpdate(changedState, changedSensorData);
   }
 
-  private calculateAqi(): number | undefined {
-    if (this.sensorData.pm2_5 === undefined && this.sensorData.pm10 === undefined && this.sensorData.voc === undefined) {
+  private calculateAqi(sensorData: BlueAirDeviceSensorData = this.sensorData): number | undefined {
+    if (sensorData.pm2_5 === undefined && sensorData.pm10 === undefined && sensorData.voc === undefined) {
       return undefined;
     }
 
-    const pm2_5 = Math.round((this.sensorData.pm2_5 || 0) * 10) / 10;
-    const pm10 = this.sensorData.pm10 || 0;
-    const voc = this.sensorData.voc || 0;
+    const pm2_5 = Math.round((sensorData.pm2_5 || 0) * 10) / 10;
+    const pm10 = sensorData.pm10 || 0;
+    const voc = sensorData.voc || 0;
 
     const aqi_pm2_5 = this.calculateAqiForSensor(pm2_5, 'PM2_5');
     const aqi_pm10 = this.calculateAqiForSensor(pm10, 'PM10');

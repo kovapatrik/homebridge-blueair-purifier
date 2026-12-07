@@ -27,6 +27,7 @@ export type DeviceConfig = {
   humidifier: boolean;
   dermaSense: boolean;
   moodLight: boolean;
+  waterTankSensor: boolean;
 };
 
 export enum Region {
@@ -65,4 +66,5 @@ export const defaultDeviceConfig: DeviceConfig = {
   humidifier: false,
   dermaSense: false,
   moodLight: false,
+  waterTankSensor: false,
 };

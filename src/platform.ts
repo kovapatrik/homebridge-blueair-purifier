@@ -56,7 +56,7 @@ export class BlueAirPlatform extends EventEmitter implements DynamicPlatformPlug
     );
 
     this.api.on('didFinishLaunching', () => {
-      this.initializeAndStartPolling();
+      void this.initializeAndStartPolling();
     });
   }
 
@@ -149,7 +149,11 @@ export class BlueAirPlatform extends EventEmitter implements DynamicPlatformPlug
     const devices = await this.blueAirApi.getDeviceStatus(this.platformConfig.accountUuid, uuids);
 
     for (const device of devices) {
-      this.addDevice(device);
+      try {
+        this.addDevice(device);
+      } catch (error) {
+        this.log.error(`[${device.name}] Failed to add device:`, error);
+      }
       uuids = uuids.filter((uuid) => uuid !== device.id);
     }
 
@@ -161,7 +165,7 @@ export class BlueAirPlatform extends EventEmitter implements DynamicPlatformPlug
     this.log.info('All configured devices have been added!');
   }
 
-  async addDevice(device: BlueAirDeviceStatus) {
+  addDevice(device: BlueAirDeviceStatus) {
     const uuid = this.api.hap.uuid.generate(device.id);
     const existingAccessory = this.accessories.find((accessory) => accessory.UUID === uuid);
     const deviceConfig = this.platformConfig.devices.find((config) => config.id === device.id);
@@ -172,11 +176,13 @@ export class BlueAirPlatform extends EventEmitter implements DynamicPlatformPlug
       return;
     }
 
-    const blueAirDevice = new BlueAirDevice(device);
-    this.log.info(`[${device.name}] Device type is ${blueAirDevice.deviceType}`);
+    const blueAirDevice = new BlueAirDevice(device, this.log);
+    this.log.info(`[${device.name}] Device type is ${blueAirDevice.deviceType} (SKU ${device.sku})`);
+    this.log.debug(`[${device.name}] Reported state: ${JSON.stringify(device.state)}`);
+    this.log.debug(`[${device.name}] Reported sensor data: ${JSON.stringify(device.sensorData)}`);
     this.devices.push(blueAirDevice);
 
-    blueAirDevice.on('setState', async ({ id, name, attribute, value }) => {
+    blueAirDevice.on('setState', async ({ id, name, attribute, value, requestId }) => {
       // this.log.info(`[${name}] Setting state: ${attribute} = ${value}`);
 
       // Clear polling to avoid conflicts
@@ -192,7 +198,7 @@ export class BlueAirPlatform extends EventEmitter implements DynamicPlatformPlug
         }
         this.log.error(`[${name}] Error setting state: ${attribute} = ${value}`, error);
       } finally {
-        blueAirDevice.emit('setStateDone', success);
+        blueAirDevice.emit('setStateDone', requestId, success);
         // Respect the current backoff instead of snapping back to the base interval.
         this.schedulePoll(this.computeBackoffDelayMs());
       }
