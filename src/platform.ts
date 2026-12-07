@@ -183,10 +183,9 @@ export class BlueAirPlatform extends EventEmitter implements DynamicPlatformPlug
     this.devices.push(blueAirDevice);
 
     blueAirDevice.on('setState', async ({ id, name, attribute, value, requestId }) => {
-      // this.log.info(`[${name}] Setting state: ${attribute} = ${value}`);
-
-      // Clear polling to avoid conflicts
-      this.polling && clearTimeout(this.polling);
+      if (this.polling) {
+        clearTimeout(this.polling);
+      }
       let success = false;
       try {
         await this.blueAirApi.setDeviceStatus(id, attribute, value);

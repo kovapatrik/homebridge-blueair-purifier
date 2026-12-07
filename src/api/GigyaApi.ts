@@ -1,6 +1,16 @@
 import { Logger } from 'homebridge';
-import { getGigyaConfig } from './Consts';
+import { BLUEAIR_API_TIMEOUT, getGigyaConfig } from './Consts';
 import { Region } from '../platformUtils';
+
+const MAX_RETRIES = 3;
+
+type GigyaLoginResponse = {
+  sessionInfo?: { sessionToken: string; sessionSecret: string };
+};
+
+type GigyaJWTResponse = {
+  id_token?: string;
+};
 
 export default class GigyaApi {
   private api_key: string;
@@ -28,7 +38,7 @@ export default class GigyaApi {
       targetEnv: 'mobile',
     });
 
-    const response = await this.apiCall('/accounts.login', params.toString());
+    const response = await this.apiCall<GigyaLoginResponse>('/accounts.login', params.toString());
 
     if (!response.sessionInfo) {
       throw new Error('Gigya session error: missing sessionInfo');
@@ -48,7 +58,7 @@ export default class GigyaApi {
       targetEnv: 'mobile',
     });
 
-    const response = await this.apiCall('/accounts.getJWT', params.toString());
+    const response = await this.apiCall<GigyaJWTResponse>('/accounts.getJWT', params.toString());
 
     if (!response.id_token) {
       throw new Error('Gigya JWT error: missing id_token');
@@ -60,9 +70,7 @@ export default class GigyaApi {
     };
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  private async apiCall(url: string, data: string, retries = 3): Promise<any> {
-    const controller = new AbortController();
+  private async apiCall<T>(url: string, data: string, retries = MAX_RETRIES): Promise<T> {
     try {
       const response = await fetch(`${this.gigyaApiUrl}${url}?${data}`, {
         method: 'POST',
@@ -72,20 +80,20 @@ export default class GigyaApi {
           Connection: 'keep-alive',
           'Accept-Encoding': 'gzip, deflate, br',
         },
-        signal: controller.signal,
+        signal: AbortSignal.timeout(BLUEAIR_API_TIMEOUT),
       });
       const json = await response.json();
       if (response.status !== 200) {
         throw new Error(`API call error with status ${response.status}: ${response.statusText}`);
       }
-      return json;
+      return json as T;
     } catch (error) {
       this.logger.error(`API call failed: ${error}`);
       if (retries > 0) {
         this.logger.debug(`Retrying API call (${retries} retries left)...`);
-        return this.apiCall(url, data, retries - 1);
+        return this.apiCall<T>(url, data, retries - 1);
       } else {
-        throw new Error(`API call failed after ${retries} retries`);
+        throw new Error(`API call failed after ${MAX_RETRIES} retries`, { cause: error });
       }
     }
   }
