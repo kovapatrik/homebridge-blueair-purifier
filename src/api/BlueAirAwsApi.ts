@@ -23,6 +23,15 @@ type BlueAirDeviceDiscovery = {
   'wifi-firmware': string;
 };
 
+type BlueAirDevicesResponse = {
+  devices?: BlueAirDeviceDiscovery[];
+};
+
+type BlueAirLoginResponse = {
+  access_token?: string;
+  id_token?: string;
+};
+
 export type FullBlueAirDeviceState = BlueAirDeviceState & BlueAirDeviceSensorData;
 
 export type BlueAirDeviceState = {
@@ -169,14 +178,13 @@ export default class BlueAirAwsApi {
 
     this.logger.debug('Getting devices...');
 
-    const response = await this.apiCall('/registered-devices', undefined, 'GET');
+    const response = await this.apiCall<BlueAirDevicesResponse>('/registered-devices', undefined, 'GET');
 
     if (!response.devices) {
       throw new Error('getDevices error: no devices in response');
     }
 
-    const devices = response.devices as BlueAirDeviceDiscovery[];
-    return devices;
+    return response.devices;
   }
 
   async getDeviceStatus(accountUuid: string, uuids: string[]): Promise<BlueAirDeviceStatus[]> {
@@ -345,7 +353,7 @@ export default class BlueAirAwsApi {
   private async getAwsAccessToken(jwt: string): Promise<{ accessToken: string; idToken: string; userId: string }> {
     this.logger.debug('Getting AWS access token...');
 
-    const response = await this.apiCall('/login', undefined, 'POST', {
+    const response = await this.apiCall<BlueAirLoginResponse>('/login', undefined, 'POST', {
       Authorization: `Bearer ${jwt}`,
       idtoken: jwt,
     });
@@ -354,7 +362,7 @@ export default class BlueAirAwsApi {
       throw new Error('AWS access token error: missing access_token');
     }
 
-    const accessToken = response.access_token as string;
+    const accessToken = response.access_token;
     const tokenPayload = JSON.parse(Buffer.from(accessToken.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString()) as {
       username?: string;
     };
@@ -367,8 +375,7 @@ export default class BlueAirAwsApi {
     };
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  private async apiCall<T = any>(url: string, data?: string | object, method = 'POST', headers?: object, retries = 3): Promise<T> {
+  private async apiCall<T = unknown>(url: string, data?: string | object, method = 'POST', headers?: object, retries = 3): Promise<T> {
     const release = await this.mutex.acquire();
     try {
       for (let attempt = 0; ; attempt++) {
@@ -396,7 +403,7 @@ export default class BlueAirAwsApi {
           const err = error as Error;
           const description = err.name === 'AbortError' ? 'API call timed out' : `API call error: ${err.message}`;
           if (attempt >= retries) {
-            throw new Error(`${description} (after ${attempt + 1} attempts)`);
+            throw new Error(`${description} (after ${attempt + 1} attempts)`, { cause: error });
           }
           const delayMs = computeBackoffMs(attempt);
           this.logger.debug(`[AWS] ${description} on attempt ${attempt + 1}, retrying in ${delayMs}ms`);
@@ -406,8 +413,7 @@ export default class BlueAirAwsApi {
         // Parse the body separately from the fetch: a rate-limited or 5xx response may have a
         // non-JSON body, and a parse failure must not be mistaken for a network error (which
         // would be retried, re-introducing the request storm on 229/429).
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        let json: any;
+        let json: unknown;
         try {
           const text = await response.text();
           try {

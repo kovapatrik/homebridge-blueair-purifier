@@ -7,7 +7,8 @@ src
 .github
 
 # eslint
-.eslintrc
+eslint.config.mjs
+.eslintcache
 
 # typescript
 tsconfig.json
@@ -132,3 +133,7 @@ web_modules/
 .yarn/unplugged
 .yarn/build-state.yml
 .pnp.*
+
+.zed
+mise.local.toml
+test
