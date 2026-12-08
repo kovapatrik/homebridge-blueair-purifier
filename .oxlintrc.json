@@ -1,0 +1,29 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["oxc", "typescript", "node"],
+  "categories": {
+    "correctness": "warn",
+    "suspicious": "warn"
+  },
+  "ignorePatterns": ["dist", "homebridge-ui/public/js", "homebridge-ui/public/css"],
+  "rules": {
+    "eqeqeq": "warn",
+    "curly": "warn",
+    "no-console": "warn",
+    "typescript/no-floating-promises": "error",
+    "no-underscore-dangle": "allow",
+    "typescript/no-unsafe-type-assertion": "off",
+    "typescript/restrict-template-expressions": "off",
+    "typescript/no-base-to-string": "off",
+    "no-new": "off",
+    "typescript/no-unsafe-class-instance-assignment": "off"
+  },
+  "overrides": [
+    {
+      "files": ["homebridge-ui/server.js", "test/**"],
+      "rules": {
+        "no-console": "off"
+      }
+    }
+  ]
+}

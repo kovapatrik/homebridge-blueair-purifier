@@ -1,6 +1,6 @@
 import { Logger } from 'homebridge';
-import { Region } from '../platformUtils';
-import GigyaApi from './GigyaApi';
+import { Region } from '../platformUtils.js';
+import GigyaApi from './GigyaApi.js';
 import {
   BLUEAIR_API_TIMEOUT,
   BLUEAIR_RATE_LIMIT_STATUSES,
@@ -10,7 +10,7 @@ import {
   BlueAirTelemetryResponse,
   LOGIN_EXPIRATION,
   getAwsConfig,
-} from './Consts';
+} from './Consts.js';
 import { Mutex } from 'async-mutex';
 
 type BlueAirDeviceDiscovery = {

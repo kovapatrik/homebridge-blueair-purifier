@@ -1,6 +1,6 @@
-import EventEmitter from 'events';
-import { BlueAirDeviceSensorData, BlueAirDeviceState, BlueAirDeviceStatus, FullBlueAirDeviceState } from '../api/BlueAirAwsApi';
-import { BlueAirDeviceType, getDeviceType } from './BlueAirDeviceType';
+import EventEmitter from 'node:events';
+import { BlueAirDeviceSensorData, BlueAirDeviceState, BlueAirDeviceStatus, FullBlueAirDeviceState } from '../api/BlueAirAwsApi.js';
+import { BlueAirDeviceType, getDeviceType } from './BlueAirDeviceType.js';
 import { Mutex } from 'async-mutex';
 
 type AQILevels = {
@@ -39,25 +39,16 @@ type PendingChanges = {
   sensorData: Partial<BlueAirSensorDataWithAqi>;
 };
 
-interface BlueAirDeviceEvents {
-  stateUpdated: (changedStates: Partial<FullBlueAirDeviceState>) => void;
-  update: (newState: BlueAirDeviceStatus) => void;
-  setState: (data: { id: string; name: string; attribute: string; value: number | boolean; requestId: number }) => void;
-  setStateDone: (requestId: number, success: boolean) => void;
-}
+type BlueAirDeviceEvents = {
+  stateUpdated: [changedStates: Partial<FullBlueAirDeviceState>];
+  update: [newState: BlueAirDeviceStatus];
+  setState: [data: { id: string; name: string; attribute: string; value: number | boolean; requestId: number }];
+  setStateDone: [requestId: number, success: boolean];
+};
 
 const SET_STATE_TIMEOUT_MS = 180 * 1000;
 
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
-export interface BlueAirDevice {
-  on<K extends keyof BlueAirDeviceEvents>(event: K, listener: BlueAirDeviceEvents[K]): this;
-  emit<K extends keyof BlueAirDeviceEvents>(event: K, ...args: Parameters<BlueAirDeviceEvents[K]>): boolean;
-  once<K extends keyof BlueAirDeviceEvents>(event: K, listener: BlueAirDeviceEvents[K]): this;
-  off<K extends keyof BlueAirDeviceEvents>(event: K, listener: BlueAirDeviceEvents[K]): this;
-}
-
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
-export class BlueAirDevice extends EventEmitter {
+export class BlueAirDevice extends EventEmitter<BlueAirDeviceEvents> {
   public state: BlueAirDeviceState;
   public sensorData: BlueAirSensorDataWithAqi;
 
@@ -138,7 +129,7 @@ export class BlueAirDevice extends EventEmitter {
 
   // Resolves false when the cloud write failed or timed out.
   public async setState(attribute: string, value: number | boolean, rewriteIfUnchanged = false): Promise<boolean> {
-    if (attribute in this.state === false) {
+    if (!(attribute in this.state)) {
       throw new Error(`Invalid state: ${attribute}`);
     }
 

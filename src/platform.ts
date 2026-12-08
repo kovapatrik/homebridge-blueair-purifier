@@ -1,12 +1,11 @@
 import { API, DynamicPlatformPlugin, Logger, PlatformAccessory, PlatformConfig, Service, Characteristic } from 'homebridge';
 
-import { PLATFORM_NAME, PLUGIN_NAME } from './settings';
-import { Config, defaultConfig } from './platformUtils';
-import { defaultsDeep } from 'lodash';
-import BlueAirAwsApi, { BlueAirDeviceStatus, RateLimitError } from './api/BlueAirAwsApi';
-import { BlueAirDevice } from './device/BlueAirDevice';
-import { AirPurifierAccessory } from './accessory/AirPurifierAccessory';
-import EventEmitter from 'events';
+import { PLATFORM_NAME, PLUGIN_NAME } from './settings.js';
+import { Config, defaultConfig, defaultsDeep } from './platformUtils.js';
+import BlueAirAwsApi, { BlueAirDeviceStatus, RateLimitError } from './api/BlueAirAwsApi.js';
+import { BlueAirDevice } from './device/BlueAirDevice.js';
+import { AirPurifierAccessory } from './accessory/AirPurifierAccessory.js';
+import EventEmitter from 'node:events';
 
 // Absolute ceiling on the polling backoff. Prevents the plugin from going silent for
 // hours at large pollingInterval bases (e.g. 5 min * 16 = 80 min without this cap).
@@ -158,7 +157,7 @@ export class BlueAirPlatform extends EventEmitter implements DynamicPlatformPlug
     }
 
     for (const uuid of uuids) {
-      const device = this.platformConfig.devices.find((device) => device.id === uuid)!;
+      const device = this.platformConfig.devices.find((configured) => configured.id === uuid)!;
       this.log.warn(`[${device.name}] Device not found in AWS API response!`);
     }
 

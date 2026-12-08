@@ -1,11 +1,10 @@
-// Run after building: node --test test/manual-mode.cjs
-const { test, mock } = require('node:test');
-const assert = require('node:assert/strict');
-const hap = require('hap-nodejs');
-const { AirPurifierAccessory } = require('../dist/accessory/AirPurifierAccessory');
-const { BlueAirDevice } = require('../dist/device/BlueAirDevice');
-const { getModeStrategy, PRESET_VALUE } = require('../dist/device/ModeStrategy');
-const { BlueAirDeviceType, getDeviceType, getMaxFanSpeed, getMaxMoodBrightness } = require('../dist/device/BlueAirDeviceType');
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import * as hap from '@homebridge/hap-nodejs';
+import { AirPurifierAccessory } from '../dist/accessory/AirPurifierAccessory.js';
+import { BlueAirDevice } from '../dist/device/BlueAirDevice.js';
+import { BlueAirDeviceType, getDeviceType, getMaxFanSpeed, getMaxMoodBrightness } from '../dist/device/BlueAirDeviceType.js';
+import { getModeStrategy, PRESET_VALUE } from '../dist/device/ModeStrategy.js';
 
 const PRO = BlueAirDeviceType.COMBO_2IN1_PRO;
 const PRO_PURIFY = 0;
@@ -16,7 +15,14 @@ const flush = () => new Promise((resolve) => setImmediate(resolve));
 function testLog() {
   const warnings = [];
   const errors = [];
-  return { warnings, errors, debug() {}, info() {}, warn: (message) => warnings.push(message), error: (...args) => errors.push(args.join(' ')) };
+  return {
+    warnings,
+    errors,
+    debug() {},
+    info() {},
+    warn: (message) => warnings.push(message),
+    error: (...args) => errors.push(args.join(' ')),
+  };
 }
 
 // A real BlueAirDevice whose cloud writes are recorded and answered at once.
@@ -51,14 +57,20 @@ test('Signature explicit Manual uses preset 1 and Auto uses preset 2', async () 
   assert.equal(adapter.getTargetAirPurifierState(), TargetAirPurifierState.MANUAL);
   await adapter.setTargetAirPurifierState(TargetAirPurifierState.AUTO);
   assert.equal(adapter.getTargetAirPurifierState(), TargetAirPurifierState.AUTO);
-  assert.deepEqual(writes, [['apsubmode', 1], ['apsubmode', 2]]);
+  assert.deepEqual(writes, [
+    ['apsubmode', 1],
+    ['apsubmode', 2],
+  ]);
 });
 
 for (const preset of [2, 3, 4]) {
   test(`Signature speed change exits preset ${preset} using Manual preset 1`, async () => {
     const { adapter, writes } = fixture({ standby: false, apsubmode: preset, fanspeed: 11 });
     await adapter.setRotationSpeed(33);
-    assert.deepEqual(writes, [['apsubmode', 1], ['fanspeed', 33]]);
+    assert.deepEqual(writes, [
+      ['apsubmode', 1],
+      ['fanspeed', 33],
+    ]);
   });
 }
 
@@ -71,7 +83,11 @@ test('Manual speed adjustment avoids redundant preset write', async () => {
 test('standby speed change wakes before changing mode and speed', async () => {
   const { adapter, writes } = fixture({ standby: true, apsubmode: 2, fanspeed: 11 });
   await adapter.setRotationSpeed(33);
-  assert.deepEqual(writes, [['standby', false], ['apsubmode', 1], ['fanspeed', 33]]);
+  assert.deepEqual(writes, [
+    ['standby', false],
+    ['apsubmode', 1],
+    ['fanspeed', 33],
+  ]);
 });
 
 test('zero speed does not wake device or switch preset', async () => {
@@ -83,7 +99,10 @@ test('zero speed does not wake device or switch preset', async () => {
 test('Blue Pure keeps the boolean automode command', async () => {
   const { adapter, writes } = fixture({ standby: false, automode: true, fanspeed: 11 }, BlueAirDeviceType.BLUE_PURE);
   await adapter.setRotationSpeed(33);
-  assert.deepEqual(writes, [['automode', false], ['fanspeed', 33]]);
+  assert.deepEqual(writes, [
+    ['automode', false],
+    ['fanspeed', 33],
+  ]);
 });
 
 test('device without a mode attribute can still change speed', async () => {
@@ -111,7 +130,10 @@ test('2-in-1 Pro speed change leaves a humidifying preset and scales to 0-91', a
   assert.equal(adapter.getNightMode(), true);
   assert.equal(adapter.getRotationSpeed(), 55);
   await adapter.setRotationSpeed(100);
-  assert.deepEqual(writes, [['humsubmode', PRESET_VALUE.MANUAL], ['fanspeed', 91]]);
+  assert.deepEqual(writes, [
+    ['humsubmode', PRESET_VALUE.MANUAL],
+    ['fanspeed', 91],
+  ]);
   assert.equal(adapter.getNightMode(), false);
 });
 
@@ -135,7 +157,9 @@ test('2-in-1 Pro Auto turns humidification on and rewrites an unchanged preset',
 });
 
 test('2-in-1 Pro preset change stops when turning humidification on fails', async () => {
-  const { adapter, writes } = fixture({ standby: false, mainmode: PRO_PURIFY, humsubmode: PRESET_VALUE.MANUAL }, PRO, { failing: ['mainmode'] });
+  const { adapter, writes } = fixture({ standby: false, mainmode: PRO_PURIFY, humsubmode: PRESET_VALUE.MANUAL }, PRO, {
+    failing: ['mainmode'],
+  });
   await adapter.setTargetAirPurifierState(TargetAirPurifierState.AUTO);
   assert.deepEqual(writes, [['mainmode', PRO_HUMIDIFY]]);
   assert.equal(adapter.device.state.mainmode, PRO_PURIFY);
@@ -164,7 +188,10 @@ test('2-in-1 Pro humidifier switch toggles mainmode', async () => {
   assert.equal(adapter.getHumidifierActive(), Active.INACTIVE);
   assert.equal(adapter.getTargetAirPurifierState(), TargetAirPurifierState.MANUAL);
   await adapter.setHumidifierActive(Active.ACTIVE);
-  assert.deepEqual(writes, [['mainmode', PRO_PURIFY], ['mainmode', PRO_HUMIDIFY]]);
+  assert.deepEqual(writes, [
+    ['mainmode', PRO_PURIFY],
+    ['mainmode', PRO_HUMIDIFY],
+  ]);
 });
 
 test('2-in-1 Pro mood light maps HomeKit brightness to three steps', async () => {
@@ -175,7 +202,12 @@ test('2-in-1 Pro mood light maps HomeKit brightness to three steps', async () =>
   assert.equal(adapter.getMoodLightBrightness(), 33);
   await adapter.setMoodLightOn(false);
   await adapter.setMoodLightOn(true);
-  assert.deepEqual(writes, [['nlbrightness', 3], ['nlbrightness', 1], ['nlbrightness', 0], ['nlbrightness', 1]]);
+  assert.deepEqual(writes, [
+    ['nlbrightness', 3],
+    ['nlbrightness', 1],
+    ['nlbrightness', 0],
+    ['nlbrightness', 1],
+  ]);
 });
 
 test('mood light brightness 0 turns the light off and keeps the last level', async () => {
@@ -220,13 +252,19 @@ test('combo Auto/Manual uses the mode field', async () => {
   assert.equal(adapter.getTargetAirPurifierState(), TargetAirPurifierState.AUTO);
   await adapter.setTargetAirPurifierState(TargetAirPurifierState.MANUAL);
   assert.equal(adapter.getTargetAirPurifierState(), TargetAirPurifierState.MANUAL);
-  assert.deepEqual(writes, [['mode', 2], ['mode', 1]]);
+  assert.deepEqual(writes, [
+    ['mode', 2],
+    ['mode', 1],
+  ]);
 });
 
 test('combo speed change leaves auto and scales to the 0-91 range', async () => {
   const { adapter, writes } = fixture({ standby: false, mode: 2, fanspeed: 37 }, BlueAirDeviceType.COMBO_2IN1);
   await adapter.setRotationSpeed(100);
-  assert.deepEqual(writes, [['mode', 1], ['fanspeed', 91]]);
+  assert.deepEqual(writes, [
+    ['mode', 1],
+    ['fanspeed', 91],
+  ]);
   assert.equal(adapter.getRotationSpeed(), 100);
 });
 
@@ -239,7 +277,12 @@ test('combo night mode and DermaSense switch the mode field', async () => {
   assert.equal(adapter.getDermaSense(), true);
   await adapter.setNightMode(false);
   await adapter.setDermaSense(false);
-  assert.deepEqual(writes, [['standby', false], ['mode', 3], ['mode', 5], ['mode', 1]]);
+  assert.deepEqual(writes, [
+    ['standby', false],
+    ['mode', 3],
+    ['mode', 5],
+    ['mode', 1],
+  ]);
 });
 
 test('AQI is calculated from the incoming readings, not the previous poll', async () => {
@@ -260,7 +303,12 @@ test('AQI is not re-sent when new readings give the same value', async () => {
 test('setState resolves when the write result arrives synchronously', async () => {
   const { device } = fakeDevice({ brightness: 0 });
   const pending = device.setState('brightness', 50);
-  const result = await Promise.race([pending.then(() => 'resolved'), flush().then(flush).then(() => 'hung')]);
+  const result = await Promise.race([
+    pending.then(() => 'resolved'),
+    flush()
+      .then(flush)
+      .then(() => 'hung'),
+  ]);
   assert.equal(result, 'resolved');
   assert.equal(device.state.brightness, 50);
 });
@@ -294,12 +342,23 @@ test('slider writes only send the last value', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { adapter, writes, log } = fixture({ nlbrightness: 0, fanspeed: 0, standby: false }, PRO);
   for (const percent of [10, 40, 70, 100]) {
-    adapter.debounceSlider('MoodLightBrightness', () => adapter.setMoodLightBrightness(percent), () => {});
+    adapter.debounceSlider(
+      'MoodLightBrightness',
+      () => adapter.setMoodLightBrightness(percent),
+      () => {},
+    );
   }
-  adapter.debounceSlider('RotationSpeed', () => adapter.setRotationSpeed(100), () => {});
+  adapter.debounceSlider(
+    'RotationSpeed',
+    () => adapter.setRotationSpeed(100),
+    () => {},
+  );
   t.mock.timers.tick(500);
   await flush();
-  assert.deepEqual(writes, [['nlbrightness', 3], ['fanspeed', 91]]);
+  assert.deepEqual(writes, [
+    ['nlbrightness', 3],
+    ['fanspeed', 91],
+  ]);
   assert.deepEqual(log.errors, []);
 });
 
@@ -307,7 +366,11 @@ test('a failed slider write is logged and HomeKit is resynced', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { adapter, log } = fixture({ nlbrightness: 0 }, PRO);
   let synced = 0;
-  adapter.debounceSlider('MoodLightBrightness', () => Promise.reject(new Error('boom')), () => synced++);
+  adapter.debounceSlider(
+    'MoodLightBrightness',
+    () => Promise.reject(new Error('boom')),
+    () => synced++,
+  );
   t.mock.timers.tick(500);
   await flush();
   assert.equal(log.errors.length, 1);
@@ -317,7 +380,11 @@ test('a failed slider write is logged and HomeKit is resynced', async (t) => {
 test('switching off cancels a pending slider write', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { adapter, writes } = fixture({ nlbrightness: 2 }, PRO);
-  adapter.debounceSlider('MoodLightBrightness', () => adapter.setMoodLightBrightness(100), () => {});
+  adapter.debounceSlider(
+    'MoodLightBrightness',
+    () => adapter.setMoodLightBrightness(100),
+    () => {},
+  );
   await adapter.setMoodLightOn(false);
   t.mock.timers.tick(500);
   await flush();
