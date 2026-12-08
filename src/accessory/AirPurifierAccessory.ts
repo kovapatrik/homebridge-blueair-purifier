@@ -1,10 +1,10 @@
 import { CharacteristicValue, PlatformAccessory, Service } from 'homebridge';
-import { BlueAirPlatform } from '../platform';
-import { BlueAirDevice } from '../device/BlueAirDevice';
-import { ModeStrategy, Preset, StateWrite, getModeStrategy, isSupported } from '../device/ModeStrategy';
-import { getMaxFanSpeed, getMaxMoodBrightness } from '../device/BlueAirDeviceType';
-import { DeviceConfig } from '../platformUtils';
-import { FullBlueAirDeviceState } from '../api/BlueAirAwsApi';
+import { BlueAirPlatform } from '../platform.js';
+import { BlueAirDevice } from '../device/BlueAirDevice.js';
+import { ModeStrategy, Preset, StateWrite, getModeStrategy, isSupported } from '../device/ModeStrategy.js';
+import { getMaxFanSpeed, getMaxMoodBrightness } from '../device/BlueAirDeviceType.js';
+import { DeviceConfig } from '../platformUtils.js';
+import { FullBlueAirDeviceState } from '../api/BlueAirAwsApi.js';
 
 const SLIDER_DEBOUNCE_MS = 500;
 

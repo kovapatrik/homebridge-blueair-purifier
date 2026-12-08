@@ -1,6 +1,6 @@
 import { Logger } from 'homebridge';
-import { BLUEAIR_API_TIMEOUT, getGigyaConfig } from './Consts';
-import { Region } from '../platformUtils';
+import { BLUEAIR_API_TIMEOUT, getGigyaConfig } from './Consts.js';
+import { Region } from '../platformUtils.js';
 
 const MAX_RETRIES = 3;
 

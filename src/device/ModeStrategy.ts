@@ -1,5 +1,5 @@
-import { BlueAirDeviceState } from '../api/BlueAirAwsApi';
-import { BlueAirDeviceType } from './BlueAirDeviceType';
+import { BlueAirDeviceState } from '../api/BlueAirAwsApi.js';
+import { BlueAirDeviceType } from './BlueAirDeviceType.js';
 
 export type StateWrite = {
   attribute: string;

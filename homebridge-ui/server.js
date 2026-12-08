@@ -1,8 +1,7 @@
-const { HomebridgePluginUiServer, RequestError } = require('@homebridge/plugin-ui-utils');
-const { defaultConfig, defaultDeviceConfig } = require('../dist/platformUtils.js');
-const BlueAirAwsApi = require('../dist/api/BlueAirAwsApi.js').default;
-
-var _ = require('lodash');
+import { readFileSync } from 'node:fs';
+import { HomebridgePluginUiServer, RequestError } from '@homebridge/plugin-ui-utils';
+import BlueAirAwsApi from '../dist/api/BlueAirAwsApi.js';
+import { defaultConfig, defaultDeviceConfig, defaultsDeep } from '../dist/platformUtils.js';
 
 /*********************************************************************
  * Logger
@@ -56,7 +55,6 @@ class Logger {
  * Main server-side script called when Custom UI client sends requests
  */
 class UiServer extends HomebridgePluginUiServer {
-
   logger;
   config;
   api;
@@ -64,18 +62,18 @@ class UiServer extends HomebridgePluginUiServer {
   constructor() {
     super();
     // Obtain the plugin configuration from homebridge config JSON file.
-    const config = require(this.homebridgeConfigPath).platforms.find((obj) => obj.platform === 'blueair-purifier');
+    const config = JSON.parse(readFileSync(this.homebridgeConfigPath, 'utf8')).platforms.find((obj) => obj.platform === 'blueair-purifier');
     this.logger = new Logger(config?.uiDebug ? config.uiDebug : false);
     this.logger.info('Custom UI created.');
 
-    this.onRequest('/mergeToDefault', async ({ config }) => {
-      _.defaultsDeep(config, defaultConfig);
-      config.devices.forEach((device) => {
-        _.defaultsDeep(device, defaultDeviceConfig);
+    this.onRequest('/mergeToDefault', async ({ config: uiConfig }) => {
+      defaultsDeep(uiConfig, defaultConfig);
+      uiConfig.devices.forEach((device) => {
+        defaultsDeep(device, defaultDeviceConfig);
       });
-      this.config = config;
-      this.logger.setDebugEnabled(config.uiDebug ? config.uiDebug : false);
-      return config;
+      this.config = uiConfig;
+      this.logger.setDebugEnabled(uiConfig.uiDebug ? uiConfig.uiDebug : false);
+      return uiConfig;
     });
 
     this.onRequest('/getDefaults', async () => {
@@ -114,7 +112,4 @@ class UiServer extends HomebridgePluginUiServer {
   }
 }
 
-// start the instance of the class
-(() => {
-  return new UiServer();
-})();
+new UiServer();

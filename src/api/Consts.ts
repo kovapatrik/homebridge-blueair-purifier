@@ -1,4 +1,4 @@
-import { Region } from '../platformUtils';
+import { Region } from '../platformUtils.js';
 
 type AWSConfigValue = {
   restApiId: string;
